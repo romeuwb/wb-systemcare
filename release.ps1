@@ -80,6 +80,34 @@ $content = $content -replace '(text="v)[\d\.]+(",)',           ('${1}' + $newVer
 Set-Content "$dir\app.py" -Value $content -Encoding UTF8 -NoNewline
 Write-Host "  app.py -> v$newVer" -ForegroundColor Green
 
+# --- 4. Atualiza pagina GitHub Pages (docs/index.html) -------------------
+Write-Host "  [3.5/7] Atualizando pagina GitHub Pages..." -ForegroundColor Cyan
+
+$pagePath = "$dir\docs\index.html"
+if (Test-Path $pagePath) {
+    $pageContent = Get-Content $pagePath -Raw -Encoding UTF8
+
+    # Atualiza badge de versao
+    $pageContent = $pageContent -replace '<span class="badge">v[\d.]+</span>', "<span class=`"badge`">v$newVer</span>"
+
+    # Atualiza link de download direto
+    $pageContent = $pageContent -replace 'releases/download/v[\d.]+/WB_SystemCare\.exe', "releases/download/v$newVer/WB_SystemCare.exe"
+
+    # Atualiza data na pagina
+    $today = (Get-Date).ToString("dd/MM/yyyy")
+    $pageContent = $pageContent -replace 'Atualizado em: [\d/]+', "Atualizado em: $today"
+
+    # Adiciona nota de versao se nao existir a data
+    if ($pageContent -notmatch "Atualizado em:") {
+        $pageContent = $pageContent -replace '(<span class="badge">v[\d.]+</span>)', "`$1 <span class=`"badge`">$today</span>"
+    }
+
+    Set-Content $pagePath -Value $pageContent -Encoding UTF8 -NoNewline
+    Write-Host "  docs/index.html -> v$newVer" -ForegroundColor Green
+} else {
+    Write-Host "  docs/index.html nao encontrado — pulando." -ForegroundColor Yellow
+}
+
 # --- 4. Valida sintaxe ----------------------------------------------------
 Write-Host "  [4/7] Validando sintaxe..." -ForegroundColor Cyan
 $ok = $true
