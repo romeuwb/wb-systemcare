@@ -318,11 +318,13 @@
       const relNotes = document.getElementById('rel-notes');
       if (relNotes) {
         if (notes) {
-          // Converte - item em • item e preserva quebras de linha
+          // Formata as notas removendo linha do site e markdown basico
           const formatted = notes
             .split('\n')
+            .filter(l => !l.includes('romeuwb.github.io') && !l.includes('Site:'))
             .map(l => l.replace(/^[-*]\s+/, '• ').replace(/^#{1,3}\s+/, ''))
-            .join('\n');
+            .join('\n')
+            .trim();
           relNotes.textContent = formatted;
         } else {
           relNotes.textContent = 'Sem notas de release.';

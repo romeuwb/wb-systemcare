@@ -159,9 +159,9 @@ git push origin ":refs/tags/v$newVer" 2>&1 | Out-Null
 
 $date = (Get-Date).ToString("dd/MM/yyyy")
 if ($Notes -ne "") {
-    $releaseBody = $Notes + "`n`nSite: $site"
+    $releaseBody = $Notes
 } else {
-    $releaseBody = "v$newVer - $date`nUsina da Paz Salinopolis - Sala de Tecnologia`nDesenvolvido por Waldemir (@romeuwb)`n`nSite: $site"
+    $releaseBody = "v$newVer - $date`nUsina da Paz Salinopolis - Sala de Tecnologia`nDesenvolvido por Waldemir (@romeuwb)"
 }
 
 gh release create "v$newVer" "$dir\dist\WB_SystemCare.exe" `
