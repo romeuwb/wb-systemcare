@@ -110,17 +110,17 @@ def validate_credentials(username: str, password: str,
 
 def relaunch_as_admin(username: str, password: str) -> bool:
     """
-    Relança o processo atual com as credenciais do administrador informado.
+    Relança o processo atual elevado (UAC) com as credenciais do administrador.
 
-    Usa CreateProcessWithLogonW (Win32) que aceita user+senha diretamente,
-    sem depender do UAC do usuário atual — funciona mesmo com usuário comum.
+    Estratégia primária: ShellExecuteExW com verb='runas', que dispara o UAC e
+    garante que o novo processo tenha is_elevated()=True.
+    Estratégia secundária: CreateProcessWithLogonW (não eleva via UAC, mas abre
+    com o token do usuário admin — útil quando o UAC está desabilitado).
 
     O novo processo recebe --elevated e --cred-file para recuperar as
     credenciais e saber que está rodando elevado.
     """
     try:
-        import tempfile
-
         exe       = sys.executable
         args_list = list(sys.argv)
 
@@ -139,40 +139,96 @@ def relaunch_as_admin(username: str, password: str) -> bool:
                       and not a.startswith("--cred-file")]
         all_args = clean_args + extra
 
+        # Monta params (argumentos para o processo filho)
         if getattr(sys, "frozen", False):
-            # .exe compilado
-            cmd_line = exe + " " + " ".join(f'"{a}"' for a in all_args)
-            app_name = exe
+            # .exe compilado — exe já é o executável correto
+            params = " ".join(f'"{a}"' for a in all_args)
+            target_exe = exe
         else:
-            # .py em desenvolvimento
+            # .py em desenvolvimento — passa o script como primeiro argumento
             script = os.path.abspath(args_list[0])
-            cmd_line = f'"{exe}" "{script}" ' + " ".join(f'"{a}"' for a in all_args)
-            app_name = exe
+            params = f'"{script}" ' + " ".join(f'"{a}"' for a in all_args)
+            target_exe = exe
 
-        # Tenta CreateProcessWithLogonW (não precisa de UAC)
+        # Estratégia primária: ShellExecuteExW com verb='runas'
+        # Isso dispara o prompt UAC e o novo processo terá token elevado.
         try:
-            ok = _launch_with_logon(username, password, app_name, cmd_line)
+            ok = _shellex_runas(target_exe, params)
             if ok:
                 return True
         except Exception as e:
-            logger.warning(f"CreateProcessWithLogonW falhou: {e}")
+            logger.warning(f"ShellExecuteExW runas falhou: {e}")
 
-        # Fallback: ShellExecuteW runas (pede UAC — funciona se usuário tem conta admin)
+        # Estratégia secundária: CreateProcessWithLogonW
+        # Não eleva via UAC, mas abre com o token do usuário admin.
         try:
-            params = " ".join(f'"{a}"' for a in all_args)
-            if not getattr(sys, "frozen", False):
+            if getattr(sys, "frozen", False):
+                cmd_line = f'"{exe}" ' + " ".join(f'"{a}"' for a in all_args)
+                app_name = exe
+            else:
                 script = os.path.abspath(args_list[0])
-                params = f'"{script}" ' + params
-            ret = shell32.ShellExecuteW(None, "runas", exe, params, None, 1)
-            if int(ret) > 32:  # >32 = sucesso
+                cmd_line = f'"{exe}" "{script}" ' + " ".join(f'"{a}"' for a in all_args)
+                app_name = exe
+            ok2 = _launch_with_logon(username, password, app_name, cmd_line)
+            if ok2:
                 return True
         except Exception as e:
-            logger.warning(f"ShellExecuteW runas falhou: {e}")
+            logger.warning(f"CreateProcessWithLogonW falhou: {e}")
 
         return False
     except Exception as e:
         logger.error(f"relaunch_as_admin: {e}")
         return False
+
+
+def _shellex_runas(exe: str, params: str) -> bool:
+    """
+    Lança processo elevado via ShellExecuteExW verb='runas'.
+    Garante que o novo processo tenha token elevado (is_elevated()=True).
+    """
+    import ctypes
+    import ctypes.wintypes as wt
+
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040
+    SW_HIDE = 0
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize",       wt.DWORD),
+            ("fMask",        wt.ULONG),
+            ("hwnd",         wt.HWND),
+            ("lpVerb",       wt.LPCWSTR),
+            ("lpFile",       wt.LPCWSTR),
+            ("lpParameters", wt.LPCWSTR),
+            ("lpDirectory",  wt.LPCWSTR),
+            ("nShow",        ctypes.c_int),
+            ("hInstApp",     wt.HINSTANCE),
+            ("lpIDList",     ctypes.c_void_p),
+            ("lpClass",      wt.LPCWSTR),
+            ("hkeyClass",    wt.HKEY),
+            ("dwHotKey",     wt.DWORD),
+            ("hIconOrMonitor", wt.HANDLE),
+            ("hProcess",     wt.HANDLE),
+        ]
+
+    sei = SHELLEXECUTEINFOW()
+    sei.cbSize       = ctypes.sizeof(SHELLEXECUTEINFOW)
+    sei.fMask        = SEE_MASK_NOCLOSEPROCESS
+    sei.hwnd         = None
+    sei.lpVerb       = "runas"
+    sei.lpFile       = exe
+    sei.lpParameters = params
+    sei.lpDirectory  = None
+    sei.nShow        = SW_HIDE  # oculta janela do novo processo
+
+    ok = ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei))
+    if ok:
+        if sei.hProcess:
+            ctypes.windll.kernel32.CloseHandle(sei.hProcess)
+        return True
+    err = ctypes.GetLastError()
+    # ERROR_CANCELLED (1223) = usuário cancelou o UAC — não é erro do código
+    raise RuntimeError(f"ShellExecuteExW runas falhou: erro {err}")
 
 
 def _launch_with_logon(username: str, password: str,

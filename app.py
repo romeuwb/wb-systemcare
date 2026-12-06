@@ -88,7 +88,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME      = "WB_SystemCare"
 
-APP_VERSION   = "1.6.4"          # ← única fonte da verdade para a versão
+APP_VERSION   = "1.6.5"          # ← única fonte da verdade para a versão
 
 TASK_NAME     = "WB_SystemCare_AutoClean"
 
@@ -431,50 +431,52 @@ def startup_register(all_users: bool, minimized: bool, callback=None) -> bool:
         if getattr(sys, "frozen", False):
             real_exe = sys.executable          # modo .exe compilado
         else:
-            real_exe = sys.executable          # modo .py: python.exe
-            # Se .py, adiciona o script como argumento
-            real_exe = f'{sys.executable}" "{os.path.abspath(__file__)}'
+            real_exe = os.path.abspath(__file__)  # modo .py: caminho do script
 
-        # Valor para o registro Run (com aspas)
-        if minimized:
-            reg_value = f'"{real_exe}" --minimized'
+        # Valor para o registro Run — envolto em aspas duplas
+        if getattr(sys, "frozen", False):
+            reg_base = f'"{real_exe}"'
         else:
-            reg_value = f'"{real_exe}"'
+            reg_base = f'"{sys.executable}" "{real_exe}"'
 
-        # Valor para schtasks /TR — o /TR precisa de aspas internas escapadas
-        # Formato: "\"C:\caminho\exe.exe\" --arg"
-        if minimized:
-            tr_value = f'\\"{real_exe}\\" --minimized'
+        reg_value = f'{reg_base} --minimized' if minimized else reg_base
+
+        # Valor para schtasks /TR — a string inteira do /TR é passada como
+        # argumento ao subprocess, sem aspas externas extras do shell.
+        # O executável com espaços deve ser envolvido em aspas internas.
+        if getattr(sys, "frozen", False):
+            tr_inner = real_exe   # sem aspas extras — adicionamos abaixo
         else:
-            tr_value = f'\\"{real_exe}\\"'
+            tr_inner = f'{sys.executable}" "{real_exe}'
+
+        # /TR "\"caminho com espacos\" --arg" — aspas internas escapadas
+        tr_exe_quoted = f'\\"{tr_inner}\\"'
+        tr_value = f'{tr_exe_quoted} --minimized' if minimized else tr_exe_quoted
 
         if all_users:
             # Task Scheduler ONLOGON — cobre todos os perfis
-            cmd = (
+            r = _run_silent(
                 f'schtasks /Create /F /TN "{STARTUP_TASK}" '
                 f'/TR "{tr_value}" '
                 f'/SC ONLOGON /RL HIGHEST'
             )
-            r = _run_silent(cmd)
             if r.returncode == 0:
                 if callback: callback("✔ Tarefa criada — inicia para todos os perfis no login.")
             else:
                 err_msg = (r.stderr or r.stdout).strip()
                 if callback: callback(f"⚠ Task Scheduler falhou: {err_msg}")
-                # Tenta sem /RL HIGHEST (pode ser falta de admin)
-                cmd2 = (
+                # Tenta sem /RL HIGHEST
+                r2 = _run_silent(
                     f'schtasks /Create /F /TN "{STARTUP_TASK}" '
                     f'/TR "{tr_value}" '
                     f'/SC ONLOGON'
                 )
-                r2 = _run_silent(cmd2)
                 if r2.returncode == 0:
                     if callback: callback("✔ Tarefa criada (sem elevacao).")
                 else:
                     ok = False
                     if callback: callback(
-                        "✘ Falha no Task Scheduler. "
-                        "Tente executar o programa como Administrador.")
+                        "✘ Falha. Tente executar o programa como Administrador.")
 
             # Também grava HKLM como backup (requer admin)
             try:
@@ -1341,7 +1343,7 @@ class WBSystemCare(tk.Tk):
 
             ("browser_history",  "🌐",  "Histórico Web",
 
-             "Limpa Chrome, Edge,\nFirefox, IE"),
+             "Limpa histórico e\ncontas Google/Microsoft"),
 
             ("recycle_bin",      "🗑",  "Lixeira",
 
@@ -5967,257 +5969,120 @@ class WBSystemCare(tk.Tk):
         threading.Thread(target=task, daemon=True).start()
 
 
-
     def _update_download(self):
-
         """
-
-        Self-update automático:
-
-        1. Baixa o novo .exe para um arquivo temporário
-
+        Self-update automatico:
+        1. Baixa o novo .exe para um arquivo temporario
         2. Cria um script .bat que:
-
            a. Aguarda o processo atual fechar
-
            b. Substitui o .exe atual pelo novo
-
-           c. Inicia a nova versão
-
+           c. Inicia a nova versao
            d. Apaga o script
-
-        3. Pergunta ao usuário se quer atualizar agora
-
+        3. Pergunta ao usuario se quer atualizar agora
         4. Se sim, inicia o script e fecha o app
-
         """
-
         if not self._update_download_url:
-
             messagebox.showinfo("Verificar primeiro",
-
                                 "Clique em 'Verificar Agora' antes de baixar."); return
-
-
-
         if not messagebox.askyesno(
-
             "Atualizar Automaticamente",
-
-            f"Baixar e instalar a versão v{self._update_latest_ver or '?'} automaticamente?\n\n"
-
-            "O programa atual será substituído e reiniciará automaticamente.\n\n"
-
+            f"Baixar e instalar a versao v{self._update_latest_ver or '?'} automaticamente?\n\n"
+            "O programa atual sera substituido e reiniciara automaticamente.\n\n"
             "Clique SIM para atualizar agora."
-
         ): return
-
-
-
         self.after(0, lambda: self._update_status_lbl.config(
-
-            text="⬇  Baixando nova versão...", fg=C["info"]))
-
+            text="Baixando nova versao...", fg=C["info"]))
         self._log(self._update_log, f"Iniciando download de: {self._update_download_url}")
-
-
-
         def task():
-
             try:
-
                 import urllib.request
-
                 import tempfile
-
-
-
-                # Caminho do executável atual
-
+                # Caminho do executavel atual
                 current_exe = sys.executable if getattr(sys, "frozen", False) \
                     else os.path.abspath(__file__)
-
                 current_dir = os.path.dirname(current_exe)
-
                 current_pid = os.getpid()
-
-
-
-                # Arquivo temporário para o novo exe
-
+                # Arquivo temporario para o novo exe (mesmo diretorio para evitar
+                # problemas de cross-device move)
                 tmp_fd, tmp_path = tempfile.mkstemp(suffix=".exe",
-
                                                     prefix="WB_update_",
-
                                                     dir=current_dir)
-
                 os.close(tmp_fd)
-
-
-
                 # Download com progresso
-
                 downloaded = [0]
-
                 def _progress(block, block_size, total):
-
                     downloaded[0] += block_size
-
                     if total > 0:
-
                         pct = min(int(downloaded[0] * 100 / total), 100)
-
                         self.after(0, lambda p=pct: self._update_status_lbl.config(
-
-                            text=f"⬇  Baixando... {p}%", fg=C["info"]))
-
-
-
+                            text=f"Baixando... {p}%", fg=C["info"]))
                 urllib.request.urlretrieve(
-
                     self._update_download_url, tmp_path, _progress)
-
-
-
-                self._log(self._update_log, f"✔ Download concluído: {tmp_path}")
-
-
-
-                # Cria script .bat de substituição automática
-
+                self._log(self._update_log, f"Download concluido: {tmp_path}")
+                # Cria script .bat de substituicao automatica.
+                # Usa cp1252 (Windows-1252) -- encoding padrao para batch files no Windows.
+                # Caminhos com espacos ficam envolvidos em aspas duplas dentro do bat.
                 bat_path = os.path.join(current_dir, "_wb_update.bat")
-
                 bat_content = (
-
                     "@echo off\r\n"
-
                     ":: WB SystemCare - Self-updater\r\n"
-
-                    f"title Atualizando WB SystemCare...\r\n"
-
                     "echo Aguardando o programa fechar...\r\n"
-
                     ":wait\r\n"
-
                     f'tasklist /FI "PID eq {current_pid}" 2>nul | find /I "{current_pid}" >nul\r\n'
-
                     "if not errorlevel 1 (\r\n"
-
                     "    timeout /t 1 /nobreak >nul\r\n"
-
                     "    goto wait\r\n"
-
                     ")\r\n"
-
                     "echo Instalando nova versao...\r\n"
-
                     f'move /Y "{tmp_path}" "{current_exe}" >nul 2>&1\r\n'
-
                     "if errorlevel 1 (\r\n"
-
-                    "    echo Falha ao substituir. Tentando com xcopy...\r\n"
-
+                    "    echo Falha ao mover. Tentando xcopy...\r\n"
                     f'    xcopy /Y /Q "{tmp_path}" "{current_exe}" >nul 2>&1\r\n'
-
                     ")\r\n"
-
                     "echo Iniciando nova versao...\r\n"
-
                     f'start "" "{current_exe}"\r\n'
-
                     'del "%~f0"\r\n'
-
                 )
-
-                with open(bat_path, "w", encoding="cp850", errors="replace") as f:
-
+                with open(bat_path, "w", encoding="cp1252", errors="replace") as f:
                     f.write(bat_content)
-
-
-
                 # Pergunta se quer reiniciar agora
-
                 def _ask_restart():
-
                     if messagebox.askyesno(
-
-                        "✔ Download Concluído — Reiniciar?",
-
+                        "Download Concluido -- Reiniciar?",
                         f"v{self._update_latest_ver} baixada com sucesso!\n\n"
-
-                        "O programa será fechado, a nova versão instalada\n"
-
+                        "O programa sera fechado, a nova versao instalada\n"
                         "e reiniciado automaticamente.\n\n"
-
                         "Deseja reiniciar agora?"
-
                     ):
-
                         self._update_status_lbl.config(
-
-                            text="🔄  Reiniciando com nova versão...", fg=C["success"])
-
-                        self._log(self._update_log, "Iniciando atualização e reiniciando...")
-
-                        # Inicia o bat em background e fecha o app
-
-                        import subprocess
-
-                        si = subprocess.STARTUPINFO()
-
-                        si.dwFlags = subprocess.STARTF_USESHOWWINDOW
-
-                        si.wShowWindow = 1  # SW_NORMAL — mostra o bat brevemente
-
+                            text="Reiniciando com nova versao...", fg=C["success"])
+                        self._log(self._update_log, "Iniciando atualizacao e reiniciando...")
+                        # Inicia o bat em background, sem janela visivel, e fecha o app
+                        _si = subprocess.STARTUPINFO()
+                        _si.dwFlags    = subprocess.STARTF_USESHOWWINDOW
+                        _si.wShowWindow = 0  # SW_HIDE
                         subprocess.Popen(
-
                             ["cmd.exe", "/c", bat_path],
-
-                            creationflags=0x00000008,  # DETACHED_PROCESS
-
-                            startupinfo=si
-
+                            creationflags=_NO_WIN,  # CREATE_NO_WINDOW
+                            startupinfo=_si,
+                            close_fds=True,
                         )
-
                         self.after(500, self._quit_app)
-
                     else:
-
                         self._update_status_lbl.config(
-
-                            text=f"✔  v{self._update_latest_ver} baixada. "
-
+                            text=f"v{self._update_latest_ver} baixada. "
                                  f"Reinicie manualmente quando quiser.",
-
                             fg=C["success"])
-
                         self._log(self._update_log,
-
-                                  f"Nova versão pronta em: {tmp_path}\n"
-
+                                  f"Nova versao pronta em: {tmp_path}\n"
                                   f"Feche e execute para atualizar.")
-
-
-
                 self.after(0, _ask_restart)
-
-
-
             except Exception as e:
-
                 err = str(e)
-
                 self.after(0, lambda: self._update_status_lbl.config(
-
-                    text=f"✘  Falha no download: {err}", fg=C["danger"]))
-
-                self._log(self._update_log, f"✘ Erro: {err}")
-
-
-
+                    text=f"Falha no download: {err}", fg=C["danger"]))
+                self._log(self._update_log, f"Erro: {err}")
         threading.Thread(target=task, daemon=True).start()
-
-
 
     def _auto_check_update(self):
 

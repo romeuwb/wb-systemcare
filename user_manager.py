@@ -188,6 +188,13 @@ def change_password(username: str, new_password: str,
     if not username or not new_password:
         if callback: callback("✘ Usuario e senha sao obrigatorios.")
         return False
+
+    if not is_admin():
+        if callback: callback(
+            "✘ Sem privilégios de Administrador. "
+            "Autentique-se com uma conta admin e relance o programa.")
+        return False
+
     if callback: callback(f"Alterando senha de '{username}'...")
 
     # 1. net user direto (funciona se o processo e admin)
@@ -195,6 +202,9 @@ def change_password(username: str, new_password: str,
     if rc == 0:
         if callback: callback(f"✔ Senha de '{username}' alterada com sucesso.")
         return True
+    # Reporta o erro real do net user
+    net_err = (err or out or "").strip()
+    if callback: callback(f"⚠ net user falhou (rc={rc}): {net_err}")
 
     # 2. Set-LocalUser via PowerShell local
     safe = new_password.replace('"', '`"').replace("'", "`'")
@@ -204,6 +214,8 @@ def change_password(username: str, new_password: str,
     if rc2 == 0:
         if callback: callback(f"✔ Senha de '{username}' alterada (PS).")
         return True
+    if err2:
+        if callback: callback(f"⚠ Set-LocalUser falhou: {err2}")
 
     # 3. ADSI — funciona mesmo sem admin em alguns cenarios
     adsi_ps = (
@@ -216,8 +228,8 @@ def change_password(username: str, new_password: str,
         if callback: callback(f"✔ Senha de '{username}' alterada (ADSI).")
         return True
 
-    msg = (err or err2 or err3 or out).strip()
-    if callback: callback(f"✘ Erro: {msg}\n  Dica: Execute o programa como Administrador.")
+    msg = (err3 or err2 or net_err or "").strip()
+    if callback: callback(f"✘ Todas as tentativas falharam: {msg}")
     return False
 
 
@@ -308,12 +320,20 @@ def set_account_enabled(username: str, enabled: bool,
     action = "Ativando" if enabled else "Desativando"
     if callback: callback(f"{action} conta '{username}'...")
 
+    if not is_admin():
+        if callback: callback(
+            "✘ Sem privilégios de Administrador. "
+            "Autentique-se com uma conta admin e relance o programa.")
+        return False
+
     flag = "/active:yes" if enabled else "/active:no"
-    rc, _, err = _run(f'net user "{username}" {flag}')
+    rc, out, err = _run(f'net user "{username}" {flag}')
     if rc == 0:
         verb = "ativada" if enabled else "desativada"
         if callback: callback(f"✔ Conta '{username}' {verb}.")
         return True
+    net_err = (err or out or "").strip()
+    if callback: callback(f"⚠ net user falhou (rc={rc}): {net_err}")
 
     ps_action = "Enable" if enabled else "Disable"
     rc2, _, err2 = _run_ps(f'{ps_action}-LocalUser -Name "{username}"')
@@ -322,7 +342,8 @@ def set_account_enabled(username: str, enabled: bool,
         if callback: callback(f"✔ Conta '{username}' {verb} (PS).")
         return True
 
-    if callback: callback(f"✘ Erro: {(err or err2 or '').strip()}")
+    msg = (err2 or net_err or "").strip()
+    if callback: callback(f"✘ Falha: {msg}")
     return False
 
 

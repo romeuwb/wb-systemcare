@@ -367,6 +367,26 @@ def apply_default_windows_theme(callback=None):
 
 # ── Histórico de navegação ────────────────────────────────────────────────────
 
+def _kill_browsers(process_names: list):
+    """
+    Encerra os processos dos browsers listados silenciosamente.
+    Aguarda até 3 segundos para garantir que os arquivos sejam liberados.
+    """
+    import time
+    si = subprocess.STARTUPINFO()
+    si.dwFlags    = subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    for name in process_names:
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/IM", name],
+                capture_output=True, creationflags=0x08000000, startupinfo=si
+            )
+        except Exception:
+            pass
+    time.sleep(1)
+
+
 def clear_browser_history(callback=None):
     """
     Limpa histórico de navegação dos principais browsers:
@@ -410,13 +430,18 @@ def clear_browser_history(callback=None):
     # ── Google Chrome ─────────────────────────────────────────────────────────
     if callback: callback("Limpando Chrome...")
     chrome_base = os.path.join(local, "Google", "Chrome", "User Data")
+    # Fecha o Chrome antes de apagar arquivos bloqueados
+    _kill_browsers(["chrome.exe"])
     for profile_dir in ["Default"] + [f"Profile {i}" for i in range(1, 6)]:
         chrome_profile = os.path.join(chrome_base, profile_dir)
         for item in ["History", "History-journal", "Visited Links",
                      "Top Sites", "Top Sites-journal",
                      "Thumbnails", "Thumbnails-journal",
                      os.path.join("Cache", "Cache_Data"),
-                     "Code Cache", "GPUCache"]:
+                     "Code Cache", "GPUCache",
+                     # Dados de contas Google conectadas
+                     "Login Data", "Login Data-journal",
+                     "Web Data", "Web Data-journal"]:
             full = os.path.join(chrome_profile, item)
             if os.path.isdir(full):
                 _del_dir_contents(full)
@@ -426,12 +451,17 @@ def clear_browser_history(callback=None):
     # ── Microsoft Edge (Chromium) ─────────────────────────────────────────────
     if callback: callback("Limpando Edge...")
     edge_base = os.path.join(local, "Microsoft", "Edge", "User Data")
+    # Fecha o Edge antes de apagar arquivos bloqueados
+    _kill_browsers(["msedge.exe"])
     for profile_dir in ["Default"] + [f"Profile {i}" for i in range(1, 6)]:
         edge_profile = os.path.join(edge_base, profile_dir)
         for item in ["History", "History-journal", "Visited Links",
                      "Top Sites", "Top Sites-journal",
                      os.path.join("Cache", "Cache_Data"),
-                     "Code Cache", "GPUCache"]:
+                     "Code Cache", "GPUCache",
+                     # Dados de contas Microsoft/Google conectadas
+                     "Login Data", "Login Data-journal",
+                     "Web Data", "Web Data-journal"]:
             full = os.path.join(edge_profile, item)
             if os.path.isdir(full):
                 _del_dir_contents(full)
@@ -476,9 +506,68 @@ def clear_browser_history(callback=None):
         for item in ["History", "History-journal", "Visited Links"]:
             _del_file(os.path.join(opera_path, item))
 
-    msg = f"✔ Histórico limpo: {deleted} item(ns) removido(s)"
+    # ── Remover contas conectadas (Google, Microsoft) ─────────────────────────
+    # Chrome/Edge armazenam contas no "Login Data" e "Web Data"
+    # Remover esses arquivos desconecta as contas salvas
+    if callback: callback("Removendo contas conectadas nos browsers...")
+
+    account_files = [
+        "Login Data", "Login Data-journal",
+        "Web Data", "Web Data-journal",
+        "Cookies", "Cookies-journal",
+        "Sync Data",
+        os.path.join("Sync Data", "LevelDB"),
+        "Sync Extension Settings",
+        "Token Service",
+        "GCM Store",
+        os.path.join("GCM Store", "Encryption"),
+    ]
+
+    for browser_base in [
+        os.path.join(local, "Google", "Chrome", "User Data"),
+        os.path.join(local, "Microsoft", "Edge", "User Data"),
+        os.path.join(roaming, "Opera Software", "Opera Stable"),
+    ]:
+        for profile_dir in ["Default"] + [f"Profile {i}" for i in range(1, 6)]:
+            prof_path = os.path.join(browser_base, profile_dir)
+            if not os.path.isdir(prof_path):
+                continue
+            for af in account_files:
+                full = os.path.join(prof_path, af)
+                if os.path.isdir(full):
+                    _del_dir_contents(full)
+                else:
+                    _del_file(full)
+
+        # Arquivo de conta global do browser (fora dos profiles)
+        for global_file in [
+            "Local State",   # contém tokens de conta Google/Microsoft
+            "Accounts",
+        ]:
+            gf = os.path.join(browser_base, global_file)
+            _del_file(gf)
+
+    # Firefox: remove perfis de conta sincronizada
+    firefox_base = os.path.join(roaming, "Mozilla", "Firefox", "Profiles")
+    if os.path.isdir(firefox_base):
+        for prof in os.listdir(firefox_base):
+            prof_path = os.path.join(firefox_base, prof)
+            if not os.path.isdir(prof_path):
+                continue
+            for ff_account in [
+                "signedInUser.json",
+                "weave",          # pasta de sync
+                os.path.join("storage", "default"),
+            ]:
+                full = os.path.join(prof_path, ff_account)
+                if os.path.isdir(full):
+                    _del_dir_contents(full)
+                else:
+                    _del_file(full)
+
+    msg = f"✔ Histórico e contas limpos: {deleted} item(ns) removido(s)"
     if errors:
-        msg += f" ({errors} não removido(s) — em uso ou sem permissão)"
+        msg += f" ({errors} em uso/sem permissão — ignorado(s))"
     if callback: callback(msg)
     return deleted > 0 or errors == 0
 
