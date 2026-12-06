@@ -1,7 +1,7 @@
 # W.B. SystemCare
 
 **Ferramenta de restauração e limpeza para laboratórios de informática**
-Desenvolvido por Waldemir (@romeuwb) para a Usina da Paz Salinópolis — Sala de Tecnologia.
+Desenvolvido por Waldemir (@romeuwb) para a Parte do ecossistema [Eduklab](https://eduklab.com.br/).
 
 🌐 **Site oficial:** [romeuwb.github.io/wb-systemcare](https://romeuwb.github.io/wb-systemcare/)
 

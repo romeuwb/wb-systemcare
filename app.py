@@ -8,7 +8,7 @@ W.B. SystemCare — Ferramenta de limpeza e restauração para laboratórios.
 
 Desenvolvedor : Waldemir (@romeuwb)
 
-Local         : Usina da Paz Salinópolis — Sala de Tecnologia
+Local         : Parte do ecossistema Eduklab
 
 Versão        : 1.2
 
@@ -88,7 +88,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME      = "WB_SystemCare"
 
-APP_VERSION   = "1.6.6"          # ← única fonte da verdade para a versão
+APP_VERSION   = "1.6.7"          # ← única fonte da verdade para a versão
 
 TASK_NAME     = "WB_SystemCare_AutoClean"
 
@@ -1123,7 +1123,7 @@ class WBSystemCare(tk.Tk):
 
         tk.Label(info,
 
-                 text="Usina da Paz Salinópolis — Sala de Tecnologia  •  Restauração & Limpeza",
+                 text="Restauração & Limpeza  •  Parte do ecossistema Eduklab",
 
                  bg=C["bg_header"], fg=C["text_dim"], font=FONT_TINY).pack(anchor="w")
 
@@ -1773,7 +1773,7 @@ class WBSystemCare(tk.Tk):
 
         tk.Label(p,
 
-                 text="W.B. SystemCare  •  Waldemir (@romeuwb)  •  Usina da Paz Salinópolis",
+                 text="W.B. SystemCare  •  Waldemir (@romeuwb)  •  Eduklab",
 
                  bg=C["bg"], fg=C["text_muted"], font=("Segoe UI",7)).pack(pady=(0,6))
 
@@ -5612,7 +5612,7 @@ class WBSystemCare(tk.Tk):
 
                  fg=C["accent"], font=("Segoe UI", 22, "bold")).pack(anchor="w")
 
-        tk.Label(left_vi, text="W.B. SystemCare — Usina da Paz Salinópolis",
+        tk.Label(left_vi, text="W.B. SystemCare  •  Ecossistema Eduklab",
 
                  bg=C["bg_card"], fg=C["text_dim"], font=FONT_SMALL).pack(anchor="w")
 
