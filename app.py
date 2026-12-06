@@ -88,7 +88,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME      = "WB_SystemCare"
 
-APP_VERSION   = "1.6.5"          # ← única fonte da verdade para a versão
+APP_VERSION   = "1.6.6"          # ← única fonte da verdade para a versão
 
 TASK_NAME     = "WB_SystemCare_AutoClean"
 
@@ -6002,11 +6002,13 @@ class WBSystemCare(tk.Tk):
                     else os.path.abspath(__file__)
                 current_dir = os.path.dirname(current_exe)
                 current_pid = os.getpid()
-                # Arquivo temporario para o novo exe (mesmo diretorio para evitar
-                # problemas de cross-device move)
-                tmp_fd, tmp_path = tempfile.mkstemp(suffix=".exe",
-                                                    prefix="WB_update_",
-                                                    dir=current_dir)
+
+                # Usa %TEMP% para download e bat — sempre tem permissao de escrita,
+                # mesmo quando o exe esta em C:\Reparo ou similar (pasta protegida).
+                temp_dir = os.environ.get("TEMP", os.environ.get("TMP", current_dir))
+
+                tmp_fd, tmp_path = tempfile.mkstemp(
+                    suffix=".exe", prefix="WB_update_", dir=temp_dir)
                 os.close(tmp_fd)
                 # Download com progresso
                 downloaded = [0]
@@ -6019,10 +6021,8 @@ class WBSystemCare(tk.Tk):
                 urllib.request.urlretrieve(
                     self._update_download_url, tmp_path, _progress)
                 self._log(self._update_log, f"Download concluido: {tmp_path}")
-                # Cria script .bat de substituicao automatica.
-                # Usa cp1252 (Windows-1252) -- encoding padrao para batch files no Windows.
-                # Caminhos com espacos ficam envolvidos em aspas duplas dentro do bat.
-                bat_path = os.path.join(current_dir, "_wb_update.bat")
+                # Bat em %TEMP% — sempre gravavel
+                bat_path = os.path.join(temp_dir, "_wb_update.bat")
                 bat_content = (
                     "@echo off\r\n"
                     ":: WB SystemCare - Self-updater\r\n"
@@ -6036,8 +6036,12 @@ class WBSystemCare(tk.Tk):
                     "echo Instalando nova versao...\r\n"
                     f'move /Y "{tmp_path}" "{current_exe}" >nul 2>&1\r\n'
                     "if errorlevel 1 (\r\n"
-                    "    echo Falha ao mover. Tentando xcopy...\r\n"
-                    f'    xcopy /Y /Q "{tmp_path}" "{current_exe}" >nul 2>&1\r\n'
+                    "    echo Tentando com xcopy...\r\n"
+                    f'    xcopy /Y /Q "{tmp_path}" "{current_exe}*" >nul 2>&1\r\n'
+                    ")\r\n"
+                    "if errorlevel 1 (\r\n"
+                    "    echo Tentando com copy...\r\n"
+                    f'    copy /Y "{tmp_path}" "{current_exe}" >nul 2>&1\r\n'
                     ")\r\n"
                     "echo Iniciando nova versao...\r\n"
                     f'start "" "{current_exe}"\r\n'

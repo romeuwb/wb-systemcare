@@ -1,5 +1,5 @@
 import re, sys
-new_ver = sys.argv[1] if len(sys.argv) > 1 else "1.6.4"
+new_ver = sys.argv[1] if len(sys.argv) > 1 else "1.6.6"
 path = r"d:\Projetos\limpaPC\app.py"
 with open(path, "r", encoding="utf-8") as f:
     content = f.read()
